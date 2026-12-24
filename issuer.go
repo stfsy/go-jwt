@@ -2,12 +2,11 @@ package gojwt
 
 import (
 	"crypto"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	eventid "github.com/oneweave/event-id"
 )
 
 const (
@@ -37,9 +36,9 @@ type IssuerConfig struct {
 	DefaultTTL time.Duration
 	// MaxTTL caps issued token lifetimes (defaults to DefaultMaxTokenTTL).
 	MaxTTL time.Duration
-	// TokenIDPrefix is prepended to generated jti values as "<prefix>_<32 hex chars>"
-	// when no custom WithIDGenerator is provided (defaults to DefaultTokenIDPrefix).
-	// Must be 1 to 16 lowercase ASCII letters [a-z].
+	// TokenIDPrefix is passed to eventid.New for jti generation when no custom
+	// WithIDGenerator is provided (defaults to DefaultTokenIDPrefix "jwt").
+	// Must be 1 to 5 lowercase ASCII letters [a-z] per github.com/oneweave/event-id.
 	TokenIDPrefix string
 }
 
@@ -57,7 +56,8 @@ type IssuerFileConfig struct {
 	DefaultTTL time.Duration
 	// MaxTTL caps issued token lifetimes (defaults to DefaultMaxTokenTTL).
 	MaxTTL time.Duration
-	// TokenIDPrefix is prepended to generated jti values (defaults to DefaultTokenIDPrefix).
+	// TokenIDPrefix is passed to eventid.New for jti generation (defaults to DefaultTokenIDPrefix "jwt").
+	// Must be 1 to 5 lowercase ASCII letters [a-z] per github.com/oneweave/event-id.
 	TokenIDPrefix string
 }
 
@@ -159,7 +159,7 @@ func NewIssuer(cfg IssuerConfig, opts ...IssuerOption) (*Issuer, error) {
 		prefix = DefaultTokenIDPrefix
 	}
 	if !isValidTokenIDPrefix(prefix) {
-		return nil, fmt.Errorf("invalid issuer config: token id prefix %q must be 1 to 16 lowercase ASCII letters", prefix)
+		return nil, fmt.Errorf("invalid issuer config: token id prefix %q must be 1 to 5 lowercase ASCII letters", prefix)
 	}
 
 	iss := &Issuer{
@@ -172,7 +172,7 @@ func NewIssuer(cfg IssuerConfig, opts ...IssuerOption) (*Issuer, error) {
 		defaultTTL: defaultTTL,
 		maxTTL:     maxTTL,
 		now:        func() time.Time { return time.Now().UTC() },
-		idGen:      func() (string, error) { return generateTokenID(prefix) },
+		idGen:      func() (string, error) { return eventid.New(prefix) },
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -287,14 +287,6 @@ func (i *Issuer) Issue(req IssueRequest) (*IssuedToken, error) {
 	}, nil
 }
 
-func generateTokenID(prefix string) (string, error) {
-	var buf [16]byte
-	if _, err := rand.Read(buf[:]); err != nil {
-		return "", fmt.Errorf("read random bytes: %w", err)
-	}
-	return prefix + "_" + hex.EncodeToString(buf[:]), nil
-}
-
 func resolveTTLs(maxTTL, defaultTTL, fallbackMax, fallbackDefault time.Duration) (time.Duration, time.Duration, error) {
 	if maxTTL < 0 {
 		return 0, 0, fmt.Errorf("max token TTL must not be negative")
@@ -328,7 +320,7 @@ func resolveRequestTTL(requested, defaultTTL, maxTTL time.Duration) (time.Durati
 }
 
 func isValidTokenIDPrefix(prefix string) bool {
-	if len(prefix) < 1 || len(prefix) > 16 {
+	if len(prefix) < 1 || len(prefix) > 5 {
 		return false
 	}
 	for i := range len(prefix) {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	eventid "github.com/oneweave/event-id"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -90,9 +91,9 @@ func TestRoundTrip_AllSupportedKeyTypes(t *testing.T) {
 			assert.Equal(t, tc.wantAlg, unverified.Header["alg"])
 			assert.Equal(t, testKeyID, unverified.Header["kid"])
 
-			// Verify default jti format: "<prefix>_<32 lowercase hex chars>".
-			assert.True(t, strings.HasPrefix(issued.Claims.ID, DefaultTokenIDPrefix+"_"))
-			assert.Len(t, issued.Claims.ID, len(DefaultTokenIDPrefix)+1+32)
+			// Verify default jti is a valid event-id with default "jwt" prefix.
+			_, err = eventid.Decode(issued.Claims.ID, DefaultTokenIDPrefix)
+			require.NoError(t, err)
 
 			// Verify validation succeeds and standard + custom claims match.
 			verified, err := validator.ValidateToken(context.Background(), issued.Token)
@@ -179,7 +180,7 @@ func TestNewIssuer_ConfigValidation(t *testing.T) {
 	_, err = NewIssuer(IssuerConfig{Issuer: testIssuer, Audience: testAudience, KeyID: testKeyID, Signer: edPriv, HeaderType: " JWT "})
 	require.Error(t, err)
 
-	_, err = NewIssuer(IssuerConfig{Issuer: testIssuer, Audience: testAudience, KeyID: testKeyID, Signer: edPriv, TokenIDPrefix: "thisprefixiswaytoolong"})
+	_, err = NewIssuer(IssuerConfig{Issuer: testIssuer, Audience: testAudience, KeyID: testKeyID, Signer: edPriv, TokenIDPrefix: "toolong"})
 	require.Error(t, err)
 
 	_, err = NewIssuer(IssuerConfig{Issuer: testIssuer, Audience: testAudience, KeyID: testKeyID, Signer: edPriv, TokenIDPrefix: "JWT"})

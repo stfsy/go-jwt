@@ -1,6 +1,7 @@
 package gojwt
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -11,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -587,8 +589,12 @@ func TestMiddleware_ServeHTTPWrapAndCustomErrorHandler(t *testing.T) {
 	_, err := NewMiddleware(MiddlewareConfig{})
 	require.Error(t, err)
 
+	var logBuf bytes.Buffer
+	testLogger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+
 	mw, err := NewMiddleware(MiddlewareConfig{
 		Validator: v,
+		Logger:    testLogger,
 		Skip: func(r *http.Request) bool {
 			return r.Method == http.MethodGet && r.URL.Path == "/live"
 		},
@@ -602,15 +608,34 @@ func TestMiddleware_ServeHTTPWrapAndCustomErrorHandler(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	// Missing token -> 401 + WWW-Authenticate: Bearer + JSON body.
+	// Missing token -> 401 + WWW-Authenticate: Bearer + go-api-kit JSON body (status only, no text/details).
 	rec := httptest.NewRecorder()
-	mw.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/resources", nil), handler)
+	mw.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/resources?secret=do-not-log", nil), handler)
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	assert.Equal(t, "Bearer", rec.Header().Get("WWW-Authenticate"))
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	assert.Equal(t, float64(http.StatusUnauthorized), body["status"])
-	assert.Equal(t, "INVALID_JWT", body["code"])
+	assert.Equal(t, "", body["title"])
+	_, hasDetails := body["details"]
+	assert.False(t, hasDetails, "default go-api-kit error must not include detail text")
+
+	// Troubleshooting log records error_type, error, method, path, and never query secrets.
+	logOut := logBuf.String()
+	assert.Contains(t, logOut, `"error_type":"missing_token"`)
+	assert.Contains(t, logOut, `"path":"/v1/resources"`)
+	assert.NotContains(t, logOut, "do-not-log")
+
+	// Invalid token logs error without leaking raw JWT.
+	logBuf.Reset()
+	badTok := tok[:len(tok)-4] + "AAAA"
+	recBad := httptest.NewRecorder()
+	reqBad := httptest.NewRequest(http.MethodGet, "/v1/resources", nil)
+	reqBad.Header.Set("Authorization", "Bearer "+badTok)
+	mw.ServeHTTP(recBad, reqBad, handler)
+	assert.Equal(t, http.StatusUnauthorized, recBad.Code)
+	assert.Contains(t, logBuf.String(), `"error_type":"invalid_signature"`)
+	assert.NotContains(t, logBuf.String(), badTok)
 
 	// Valid token -> 200 with claims in context.
 	seenClaims = nil
@@ -641,11 +666,14 @@ func TestMiddleware_ServeHTTPWrapAndCustomErrorHandler(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	require.NotNil(t, seenClaims)
 
-	// Custom ErrorHandler receives validation error after WWW-Authenticate is set.
+	// Custom ErrorHandler receives error type and underlying error after WWW-Authenticate is set.
+	var capturedType ErrorType
 	var capturedErr error
 	customMW, err := NewMiddleware(MiddlewareConfig{
 		Validator: v,
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+		Logger:    testLogger,
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, errType ErrorType, err error) {
+			capturedType = errType
 			capturedErr = err
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte("custom unauthorized"))
@@ -658,7 +686,28 @@ func TestMiddleware_ServeHTTPWrapAndCustomErrorHandler(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	assert.Equal(t, "Bearer", rec.Header().Get("WWW-Authenticate"))
 	assert.Equal(t, "custom unauthorized", rec.Body.String())
+	assert.Equal(t, ErrorTypeMissingToken, capturedType)
 	assert.ErrorIs(t, capturedErr, ErrMissingToken)
+}
+
+func TestClassifyError(t *testing.T) {
+	assert.Equal(t, ErrorType(""), ClassifyError(nil))
+	assert.Equal(t, ErrorTypeMissingToken, ClassifyError(ErrMissingToken))
+	assert.Equal(t, ErrorTypeTokenTooLarge, ClassifyError(ErrTokenTooLarge))
+	assert.Equal(t, ErrorTypeInvalidHeader, ClassifyError(ErrInvalidHeader))
+	assert.Equal(t, ErrorTypeInvalidAlgorithm, ClassifyError(ErrInvalidAlgorithm))
+	assert.Equal(t, ErrorTypeUnknownKey, ClassifyError(ErrUnknownKey))
+	assert.Equal(t, ErrorTypeInvalidSignature, ClassifyError(ErrInvalidSignature))
+	assert.Equal(t, ErrorTypeTokenExpired, ClassifyError(ErrTokenExpired))
+	assert.Equal(t, ErrorTypeTokenNotYetValid, ClassifyError(ErrTokenNotYetValid))
+	assert.Equal(t, ErrorTypeInvalidIssuedAt, ClassifyError(ErrInvalidIssuedAt))
+	assert.Equal(t, ErrorTypeInvalidIssuer, ClassifyError(ErrInvalidIssuer))
+	assert.Equal(t, ErrorTypeInvalidAudience, ClassifyError(ErrInvalidAudience))
+	assert.Equal(t, ErrorTypeMissingClaim, ClassifyError(ErrMissingClaim))
+	assert.Equal(t, ErrorTypeInvalidCustomClaim, ClassifyError(ErrInvalidCustomClaim))
+	assert.Equal(t, ErrorTypeClaimsRejected, ClassifyError(ErrClaimsRejected))
+	assert.Equal(t, ErrorTypeInternal, ClassifyError(context.Canceled))
+	assert.Equal(t, ErrorTypeInternal, ClassifyError(errors.New("unexpected")))
 }
 
 type contextCapturingKeyProvider struct {

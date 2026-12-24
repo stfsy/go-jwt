@@ -330,7 +330,7 @@ func (v *Validator) ValidateToken(ctx context.Context, rawToken string) (*Claims
 
 	if v.claimsChecker != nil {
 		if err := v.claimsChecker(ctx, claims.Clone()); err != nil {
-			return nil, fmt.Errorf("claims check rejected token: %w", err)
+			return nil, fmt.Errorf("%w: %w", ErrClaimsRejected, err)
 		}
 	}
 
