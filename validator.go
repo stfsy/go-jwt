@@ -25,11 +25,14 @@ const (
 )
 
 var supportedAsymmetricAlgorithms = map[string]struct{}{
-	"RS256": {},
-	"ES256": {},
-	"ES384": {},
-	"ES512": {},
-	"EdDSA": {},
+	"RS256":     {},
+	"ES256":     {},
+	"ES384":     {},
+	"ES512":     {},
+	"EdDSA":     {},
+	"ML-DSA-44": {},
+	"ML-DSA-65": {},
+	"ML-DSA-87": {},
 }
 
 var allowedJOSEHeaders = map[string]struct{}{
@@ -54,7 +57,8 @@ type ValidatorConfig struct {
 	// Defaults to DefaultHeaderType ("at+jwt") when empty.
 	HeaderType string
 	// AllowedAlgorithms restricts accepted JOSE "alg" values.
-	// Defaults to RS256, ES256, ES384, ES512, and EdDSA. Symmetric (HS*) and "none" are always rejected.
+	// Defaults to RS256, ES256, ES384, ES512, EdDSA, ML-DSA-44, ML-DSA-65, and ML-DSA-87.
+	// Symmetric (HS*) and "none" are always rejected.
 	AllowedAlgorithms []string
 	// Leeway is the clock-skew tolerance applied to iat, nbf, and exp.
 	// Defaults to DefaultLeeway (30s) when zero. Must be between 0 and MaxLeeway (2m).
@@ -133,7 +137,7 @@ func NewValidator(cfg ValidatorConfig, opts ...ValidatorOption) (*Validator, err
 
 	var algs []string
 	if cfg.AllowedAlgorithms == nil {
-		algs = []string{"RS256", "ES256", "ES384", "ES512", "EdDSA"}
+		algs = []string{"RS256", "ES256", "ES384", "ES512", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"}
 	} else {
 		if len(cfg.AllowedAlgorithms) == 0 {
 			return nil, fmt.Errorf("invalid validator config: allowed algorithms must not be empty")

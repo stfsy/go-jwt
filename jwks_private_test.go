@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -137,6 +138,33 @@ func TestNewIssuerFromJWKSFile_RoundTripAllKeyTypes(t *testing.T) {
 		})
 
 		assertJWKSRoundTrip(t, privPath, pubPath, "RS256", now)
+	})
+
+	t.Run("ML-DSA-65 AKP round-trip", func(t *testing.T) {
+		sk, err := mldsa.GenerateKey(mldsa.MLDSA65())
+		require.NoError(t, err)
+
+		privPath := writeTempJWKS(t, dir, "mldsa65-priv.json", map[string]any{
+			"keys": []map[string]any{{
+				"kty":  "AKP",
+				"alg":  "ML-DSA-65",
+				"kid":  "mldsa-key-1",
+				"use":  "sig",
+				"pub":  base64.RawURLEncoding.EncodeToString(sk.PublicKey().Bytes()),
+				"priv": base64.RawURLEncoding.EncodeToString(sk.Bytes()),
+			}},
+		})
+		pubPath := writeTempJWKS(t, dir, "mldsa65-pub.json", map[string]any{
+			"keys": []map[string]any{{
+				"kty": "AKP",
+				"alg": "ML-DSA-65",
+				"kid": "mldsa-key-1",
+				"use": "sig",
+				"pub": base64.RawURLEncoding.EncodeToString(sk.PublicKey().Bytes()),
+			}},
+		})
+
+		assertJWKSRoundTrip(t, privPath, pubPath, "ML-DSA-65", now)
 	})
 }
 
@@ -370,6 +398,41 @@ func TestLoadSignerFromJWKSBytes_SecurityAuditRegressions(t *testing.T) {
 		_, _, err = LoadSignerFromJWKSBytes(doc)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "exceeds maximum")
+	})
+
+	t.Run("AKP pub/priv mismatch and invalid seed rejected", func(t *testing.T) {
+		sk1, err := mldsa.GenerateKey(mldsa.MLDSA44())
+		require.NoError(t, err)
+		sk2, err := mldsa.GenerateKey(mldsa.MLDSA44())
+		require.NoError(t, err)
+
+		docMismatch, err := json.Marshal(map[string]any{
+			"keys": []any{map[string]any{
+				"kty":  "AKP",
+				"alg":  "ML-DSA-44",
+				"kid":  "k-mismatch",
+				"pub":  base64.RawURLEncoding.EncodeToString(sk1.PublicKey().Bytes()),
+				"priv": base64.RawURLEncoding.EncodeToString(sk2.Bytes()),
+			}},
+		})
+		require.NoError(t, err)
+		_, _, err = LoadSignerFromJWKSBytes(docMismatch)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "does not match")
+
+		docShortSeed, err := json.Marshal(map[string]any{
+			"keys": []any{map[string]any{
+				"kty":  "AKP",
+				"alg":  "ML-DSA-44",
+				"kid":  "k-short",
+				"pub":  base64.RawURLEncoding.EncodeToString(sk1.PublicKey().Bytes()),
+				"priv": base64.RawURLEncoding.EncodeToString([]byte("too-short")),
+			}},
+		})
+		require.NoError(t, err)
+		_, _, err = LoadSignerFromJWKSBytes(docShortSeed)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "32 bytes")
 	})
 }
 

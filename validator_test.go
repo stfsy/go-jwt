@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -105,6 +106,13 @@ func TestValidateToken_SupportedAlgorithms(t *testing.T) {
 	rsaPriv, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
+	mldsa44Priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	mldsa65Priv, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	mldsa87Priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	require.NoError(t, err)
+
 	cases := []struct {
 		name   string
 		method jwt.SigningMethod
@@ -116,6 +124,9 @@ func TestValidateToken_SupportedAlgorithms(t *testing.T) {
 		{"ES384", jwt.SigningMethodES384, &p384Priv.PublicKey, p384Priv},
 		{"ES512", jwt.SigningMethodES512, &p521Priv.PublicKey, p521Priv},
 		{"RS256", jwt.SigningMethodRS256, &rsaPriv.PublicKey, rsaPriv},
+		{"ML-DSA-44", signingMethodMLDSA44, mldsa44Priv.PublicKey(), mldsa44Priv},
+		{"ML-DSA-65", signingMethodMLDSA65, mldsa65Priv.PublicKey(), mldsa65Priv},
+		{"ML-DSA-87", signingMethodMLDSA87, mldsa87Priv.PublicKey(), mldsa87Priv},
 	}
 
 	for _, tc := range cases {

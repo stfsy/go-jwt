@@ -12,11 +12,13 @@
 // # Cryptographic Guarantees
 //
 // Only asymmetric signing algorithms are supported: EdDSA (Ed25519), ES256 (P-256),
-// ES384 (P-384), ES512 (P-521), and RS256 (RSA 2048–8192 bits with odd exponent in
-// [65537, MaxRSAExponent]). Symmetric algorithms (HS*), "none", non-canonical base64url
-// segments, duplicate JSON keys, and unexpected JOSE headers (outside alg, typ, kid) are
-// always rejected. All timestamps are strictly validated as integer Unix seconds and
-// normalized to UTC. Error messages never leak raw JWTs or private key material.
+// ES384 (P-384), ES512 (P-521), RS256 (RSA 2048–8192 bits with odd exponent in
+// [65537, MaxRSAExponent]), and post-quantum ML-DSA-44 / ML-DSA-65 / ML-DSA-87
+// (NIST FIPS 204 / RFC 9964 via Go's standard library crypto/mldsa). Symmetric algorithms
+// (HS*), "none", non-canonical base64url segments, duplicate JSON keys, and unexpected JOSE
+// headers (outside alg, typ, kid) are always rejected. All timestamps are strictly validated
+// as integer Unix seconds and normalized to UTC. Error messages never leak raw JWTs or
+// private key material.
 //
 // # Typical Usage
 //

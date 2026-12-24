@@ -16,7 +16,7 @@ Key files
 - `test.sh` (vet + tests), `fuzz.sh`, `lint.sh`
 
 Architecture and security invariants
-- Asymmetric signing algorithms only: `RS256`, `ES256`, `ES384`, `ES512`, `EdDSA`. Symmetric (`HS*`) and `"none"` are always rejected.
+- Asymmetric signing algorithms only: `RS256`, `ES256`, `ES384`, `ES512`, `EdDSA`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`. Symmetric (`HS*`) and `"none"` are always rejected.
 - Strict JOSE header allowlist (`alg`, `typ`, `kid`); `typ` defaults to `"at+jwt"` (configurable via `HeaderType`).
 - Canonical `base64.RawURLEncoding.Strict()` decoding and duplicate JSON key rejection (12-level nesting depth cap) on JWT and JWKS payloads.
 - Minimum/maximum key strength enforced on both issuance and verification: RSA 2048–8192 bits (positive odd N, odd E in `[65537, MaxRSAExponent]`), ECDSA P-256/P-384/P-521, Ed25519.
@@ -28,7 +28,7 @@ Developer workflows
 - Build: `go build ./...`
 - Tests: run `./test.sh` (includes `go vet`; CI adds `-race`).
 - Fuzz: `./fuzz.sh` (per-target with `-fuzztime`); Lint: `./lint.sh` (dockerized golangci-lint).
-- Go toolchain: see `go.mod` (`go 1.25.0`).
+- Go toolchain: see `go.mod` (`go 1.27.0`).
 
 Commit style
 - Conventional Commits, e.g., `feat(validator): add custom ClaimsChecker`, `fix(jwks): reject duplicate JSON keys`.

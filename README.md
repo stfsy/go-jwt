@@ -4,7 +4,7 @@ An opinionated, security-hardened Go library for issuing and validating asymmetr
 
 ## Features
 
-- **Asymmetric signing & verification only**: `EdDSA` (Ed25519), `ES256` (P-256), `ES384` (P-384), `ES512` (P-521), and `RS256` (RSA 2048–8192 bits). Symmetric (`HS*`) algorithms and `none` are always rejected.
+- **Asymmetric signing & verification only**: `EdDSA` (Ed25519), `ES256` (P-256), `ES384` (P-384), `ES512` (P-521), `RS256` (RSA 2048–8192 bits), and post-quantum **`ML-DSA-44`**, **`ML-DSA-65`**, **`ML-DSA-87`** (NIST FIPS 204 / RFC 9964 via Go 1.27's native `crypto/mldsa`). Symmetric (`HS*`) algorithms and `none` are always rejected.
 - **Standard RFC 7519 & RFC 9068 claims with flexible custom claims**:
   - Defaults to JOSE `"typ": "at+jwt"` (configurable via `HeaderType`).
   - Enforces required registered claims (`iss`, `aud`, `sub`, `iat`, `nbf`, `exp`, `jti`) and supports arbitrary custom claims in `Claims.Custom` with typed helpers (`Get`, `GetString`, `GetStringSlice`).
@@ -27,7 +27,7 @@ An opinionated, security-hardened Go library for issuing and validating asymmetr
 go get github.com/stfsy/go-jwt
 ```
 
-Requires Go 1.26 or later.
+Requires Go 1.27 or later.
 
 ## Token Profile
 
@@ -35,7 +35,7 @@ Requires Go 1.26 or later.
 
 | Parameter | Value | Notes |
 | :--- | :--- | :--- |
-| `alg` | `EdDSA`, `ES256`, `ES384`, `ES512`, `RS256` | Asymmetric signing only; algorithm must match the resolved key type and curve. |
+| `alg` | `EdDSA`, `ES256`, `ES384`, `ES512`, `RS256`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | Asymmetric signing only; algorithm must match the resolved key type, curve, or parameter set. |
 | `kid` | `<key_id>` | Required non-empty key identifier (max 256 bytes, no leading/trailing whitespace or control characters). |
 | `typ` | `"at+jwt"` (default) | Configurable via `HeaderType`. Only `alg`, `typ`, and `kid` headers are accepted. |
 
@@ -149,6 +149,30 @@ validator, err := gojwt.NewValidator(gojwt.ValidatorConfig{
 ```
 
 If your keys are already in memory (for example, fetched from a secret manager), use `LoadSignerFromJWKSBytes` and `NewJWKSKeyProviderFromBytes`.
+
+### Post-Quantum Cryptography (ML-DSA / RFC 9964)
+
+`go-jwt` natively supports NIST FIPS 204 **ML-DSA** (`ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`) using Go 1.27's standard library [`crypto/mldsa`](https://pkg.go.dev/crypto/mldsa) package — with zero external PQC dependencies:
+
+```go
+priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+if err != nil {
+	log.Fatal(err)
+}
+
+issuer, err := gojwt.NewIssuer(gojwt.IssuerConfig{
+	Issuer:   "https://auth.example.com",
+	Audience: "example-api",
+	KeyID:    "pqc-2026-01",
+	Signer:   priv, // automatically selects "ML-DSA-44"
+})
+```
+
+For JWKS files, ML-DSA keys use the RFC 9964 **`AKP`** (Algorithm Key Pair) key type:
+- Public JWK: `{"kty": "AKP", "alg": "ML-DSA-65", "kid": "...", "use": "sig", "pub": "<base64url public key>"}`
+- Private JWK: same as above plus `"priv": "<base64url 32-byte seed>"`
+
+> **Note on ML-DSA Token Sizes & Infrastructure:** Post-quantum signatures are significantly larger than classical signatures (`ML-DSA-44`: ~3.2 KB base64url, `ML-DSA-65`: ~4.4 KB, `ML-DSA-87`: ~6.2 KB). `go-jwt`'s `MaxTokenBytes` (16 KiB) accommodates them, but ML-DSA JWTs exceed the 4 KB browser cookie limit and may require increasing header buffer limits on reverse proxies or API gateways. Additionally, when running under Go's FIPS 140-3 mode, `crypto/mldsa` requires FIPS module `v1.26.0` or later.
 
 ### HTTP Middleware
 

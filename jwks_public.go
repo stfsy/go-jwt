@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
@@ -39,20 +40,22 @@ type jwkEntry struct {
 	Alg    string   `json:"alg"`
 
 	// Public key parameters.
-	N string `json:"n"`
-	E string `json:"e"`
-	X string `json:"x"`
-	Y string `json:"y"`
+	N   string `json:"n"`
+	E   string `json:"e"`
+	X   string `json:"x"`
+	Y   string `json:"y"`
+	Pub string `json:"pub"`
 
 	// Private and symmetric key parameters — rejected in public JWKS.
-	D   string          `json:"d"`
-	P   string          `json:"p"`
-	Q   string          `json:"q"`
-	Dp  string          `json:"dp"`
-	Dq  string          `json:"dq"`
-	Qi  string          `json:"qi"`
-	Oth json.RawMessage `json:"oth"`
-	K   string          `json:"k"`
+	D    string          `json:"d"`
+	P    string          `json:"p"`
+	Q    string          `json:"q"`
+	Dp   string          `json:"dp"`
+	Dq   string          `json:"dq"`
+	Qi   string          `json:"qi"`
+	Priv string          `json:"priv"`
+	Oth  json.RawMessage `json:"oth"`
+	K    string          `json:"k"`
 }
 
 // NewFileKeyProvider reads, parses, and validates a standard public JWKS JSON file (RFC 7517)
@@ -151,7 +154,7 @@ func (p *FileKeyProvider) ResolveKey(ctx context.Context, kid string) (crypto.Pu
 }
 
 func parseJWKPublicKey(entry jwkEntry) (crypto.PublicKey, error) {
-	if entry.D != "" || entry.P != "" || entry.Q != "" || entry.Dp != "" || entry.Dq != "" || entry.Qi != "" || len(entry.Oth) > 0 || entry.K != "" {
+	if entry.D != "" || entry.P != "" || entry.Q != "" || entry.Dp != "" || entry.Dq != "" || entry.Qi != "" || entry.Priv != "" || len(entry.Oth) > 0 || entry.K != "" {
 		return nil, fmt.Errorf("private key or symmetric key parameters are not allowed in public JWKS")
 	}
 	if entry.Use != "" && entry.Use != "sig" {
@@ -171,6 +174,8 @@ func parseJWKPublicKey(entry jwkEntry) (crypto.PublicKey, error) {
 		pub, err = parseECPublicJWK(entry)
 	case "OKP":
 		pub, err = parseOKPPublicJWK(entry)
+	case "AKP":
+		pub, err = parseAKPPublicJWK(entry)
 	default:
 		return nil, fmt.Errorf("unsupported JWK kty %q", entry.Kty)
 	}
@@ -296,6 +301,29 @@ func parseOKPPublicJWK(entry jwkEntry) (ed25519.PublicKey, error) {
 		return nil, fmt.Errorf("decode OKP coordinate x: %w", err)
 	}
 	pub := ed25519.PublicKey(xBytes)
+	if err := ValidatePublicKey(pub); err != nil {
+		return nil, err
+	}
+	return pub, nil
+}
+
+func parseAKPPublicJWK(entry jwkEntry) (*mldsa.PublicKey, error) {
+	params, ok := mldsaParamsForAlg(entry.Alg)
+	if !ok {
+		return nil, fmt.Errorf("AKP JWK requires supported alg (ML-DSA-44, ML-DSA-65, or ML-DSA-87), got %q", entry.Alg)
+	}
+	if entry.Pub == "" {
+		return nil, fmt.Errorf("AKP JWK requires pub parameter")
+	}
+
+	pubBytes, err := base64.RawURLEncoding.Strict().DecodeString(entry.Pub)
+	if err != nil {
+		return nil, fmt.Errorf("decode AKP pub parameter: %w", err)
+	}
+	pub, err := mldsa.NewPublicKey(params, pubBytes)
+	if err != nil {
+		return nil, fmt.Errorf("invalid %s public key: %w", entry.Alg, err)
+	}
 	if err := ValidatePublicKey(pub); err != nil {
 		return nil, err
 	}

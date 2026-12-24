@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -88,6 +89,19 @@ func rsaJWK(kid, alg string, pub *rsa.PublicKey) map[string]string {
 	return m
 }
 
+func akpJWK(kid, alg string, pub *mldsa.PublicKey) map[string]string {
+	m := map[string]string{
+		"kty": "AKP",
+		"kid": kid,
+		"use": "sig",
+		"pub": b64url(pub.Bytes()),
+	}
+	if alg != "" {
+		m["alg"] = alg
+	}
+	return m
+}
+
 func TestNewFileKeyProvider_AllSupportedAlgorithms(t *testing.T) {
 	edPub, edPriv := generateEd25519(t)
 	p256Priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -98,6 +112,12 @@ func TestNewFileKeyProvider_AllSupportedAlgorithms(t *testing.T) {
 	require.NoError(t, err)
 	rsaPriv, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
+	mldsa44Priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	mldsa65Priv, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	mldsa87Priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	require.NoError(t, err)
 
 	jwksPath := writeJWKSFile(t, t.TempDir(), map[string]any{
 		"keys": []any{
@@ -106,6 +126,9 @@ func TestNewFileKeyProvider_AllSupportedAlgorithms(t *testing.T) {
 			ecJWK(t, "kid-p384", "P-384", "ES384", &p384Priv.PublicKey, 48),
 			ecJWK(t, "kid-p521", "P-521", "ES512", &p521Priv.PublicKey, 66),
 			rsaJWK("kid-rsa", "RS256", &rsaPriv.PublicKey),
+			akpJWK("kid-mldsa44", "ML-DSA-44", mldsa44Priv.PublicKey()),
+			akpJWK("kid-mldsa65", "ML-DSA-65", mldsa65Priv.PublicKey()),
+			akpJWK("kid-mldsa87", "ML-DSA-87", mldsa87Priv.PublicKey()),
 		},
 	})
 
@@ -130,6 +153,9 @@ func TestNewFileKeyProvider_AllSupportedAlgorithms(t *testing.T) {
 		{"ES384", "kid-p384", jwt.SigningMethodES384, p384Priv},
 		{"ES512", "kid-p521", jwt.SigningMethodES512, p521Priv},
 		{"RS256", "kid-rsa", jwt.SigningMethodRS256, rsaPriv},
+		{"ML-DSA-44", "kid-mldsa44", signingMethodMLDSA44, mldsa44Priv},
+		{"ML-DSA-65", "kid-mldsa65", signingMethodMLDSA65, mldsa65Priv},
+		{"ML-DSA-87", "kid-mldsa87", signingMethodMLDSA87, mldsa87Priv},
 	}
 
 	for _, tc := range cases {
@@ -396,6 +422,26 @@ func TestNewJWKSKeyProviderFromBytes_SecurityAuditRegressions(t *testing.T) {
 		_, err := NewJWKSKeyProviderFromBytes([]byte(deep))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "nesting depth")
+	})
+
+	t.Run("AKP validation errors", func(t *testing.T) {
+		sk, err := mldsa.GenerateKey(mldsa.MLDSA44())
+		require.NoError(t, err)
+
+		// Missing alg rejected.
+		docNoAlg, err := json.Marshal(map[string]any{"keys": []any{akpJWK("kid-noalg", "", sk.PublicKey())}})
+		require.NoError(t, err)
+		_, err = NewJWKSKeyProviderFromBytes(docNoAlg)
+		require.Error(t, err)
+
+		// Private seed "priv" rejected in public JWKS.
+		withPriv := akpJWK("kid-priv", "ML-DSA-44", sk.PublicKey())
+		withPriv["priv"] = b64url(sk.Bytes())
+		docPriv, err := json.Marshal(map[string]any{"keys": []any{withPriv}})
+		require.NoError(t, err)
+		_, err = NewJWKSKeyProviderFromBytes(docPriv)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "private key")
 	})
 }
 

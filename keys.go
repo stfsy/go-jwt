@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
@@ -93,7 +94,7 @@ func ValidateKeyID(kid string) error {
 
 // ValidatePublicKey verifies that pub is a supported, non-nil asymmetric verification key
 // meeting minimum cryptographic strength requirements (RSA 2048..8192 bits with odd E in
-// [65537, MaxRSAExponent], ECDSA P-256/P-384/P-521, or Ed25519).
+// [65537, MaxRSAExponent], ECDSA P-256/P-384/P-521, Ed25519, or ML-DSA-44/65/87).
 func ValidatePublicKey(pub crypto.PublicKey) error {
 	if pub == nil {
 		return fmt.Errorf("public key must not be nil")
@@ -139,6 +140,20 @@ func ValidatePublicKey(pub crypto.PublicKey) error {
 		}
 		return nil
 
+	case *mldsa.PublicKey:
+		if k == nil {
+			return fmt.Errorf("ML-DSA public key must not be nil")
+		}
+		switch k.Parameters() {
+		case mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87():
+			if len(k.Bytes()) != k.Parameters().PublicKeySize() {
+				return fmt.Errorf("invalid ML-DSA public key encoding length %d", len(k.Bytes()))
+			}
+			return nil
+		default:
+			return fmt.Errorf("unsupported ML-DSA parameter set")
+		}
+
 	default:
 		return fmt.Errorf("unsupported public key type %T", pub)
 	}
@@ -174,6 +189,24 @@ func validateAlgMatchesKey(alg string, pub crypto.PublicKey) error {
 			return fmt.Errorf("%w: algorithm %s requires ed25519.PublicKey", ErrInvalidAlgorithm, alg)
 		}
 		return nil
+	case "ML-DSA-44":
+		pk, ok := pub.(*mldsa.PublicKey)
+		if !ok || pk == nil || pk.Parameters() != mldsa.MLDSA44() {
+			return fmt.Errorf("%w: algorithm %s requires ML-DSA-44 public key", ErrInvalidAlgorithm, alg)
+		}
+		return nil
+	case "ML-DSA-65":
+		pk, ok := pub.(*mldsa.PublicKey)
+		if !ok || pk == nil || pk.Parameters() != mldsa.MLDSA65() {
+			return fmt.Errorf("%w: algorithm %s requires ML-DSA-65 public key", ErrInvalidAlgorithm, alg)
+		}
+		return nil
+	case "ML-DSA-87":
+		pk, ok := pub.(*mldsa.PublicKey)
+		if !ok || pk == nil || pk.Parameters() != mldsa.MLDSA87() {
+			return fmt.Errorf("%w: algorithm %s requires ML-DSA-87 public key", ErrInvalidAlgorithm, alg)
+		}
+		return nil
 	default:
 		return fmt.Errorf("%w: unsupported algorithm %q", ErrInvalidAlgorithm, alg)
 	}
@@ -196,6 +229,17 @@ func signingMethodForPublicKey(pub crypto.PublicKey) (jwt.SigningMethod, error) 
 		}
 	case ed25519.PublicKey:
 		return jwt.SigningMethodEdDSA, nil
+	case *mldsa.PublicKey:
+		switch k.Parameters() {
+		case mldsa.MLDSA44():
+			return signingMethodMLDSA44, nil
+		case mldsa.MLDSA65():
+			return signingMethodMLDSA65, nil
+		case mldsa.MLDSA87():
+			return signingMethodMLDSA87, nil
+		default:
+			return nil, fmt.Errorf("unsupported ML-DSA parameter set")
+		}
 	default:
 		return nil, fmt.Errorf("unsupported signer public key type %T", pub)
 	}

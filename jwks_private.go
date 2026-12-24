@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
@@ -20,8 +21,9 @@ import (
 const MaxRSAPrivateKeyBits = MaxRSAKeyBits
 
 // LoadSignerFromJWKSFile reads and validates the single active private signing key
-// from an RFC 7517 JWKS JSON file on disk. It supports OKP (Ed25519), EC (P-256/P-384/P-521),
-// and RSA (>= 2048 bits, <= 8192 bits) keys. Error messages never include raw private key material.
+// from an RFC 7517 / RFC 9964 JWKS JSON file on disk. It supports OKP (Ed25519),
+// EC (P-256/P-384/P-521), RSA (2048..8192 bits), and AKP (ML-DSA-44/65/87) keys.
+// Error messages never include raw private key material.
 func LoadSignerFromJWKSFile(path string) (string, crypto.Signer, error) {
 	if path == "" || strings.TrimSpace(path) != path {
 		return "", nil, fmt.Errorf("key file path must be non-empty and free of leading/trailing whitespace")
@@ -126,6 +128,8 @@ func parsePrivateJWKSigner(entry jwkEntry) (crypto.Signer, error) {
 		return parseECPrivateJWK(entry)
 	case "RSA":
 		return parseRSAPrivateJWK(entry)
+	case "AKP":
+		return parseAKPPrivateJWK(entry)
 	default:
 		return nil, fmt.Errorf("unsupported JWK kty %q", entry.Kty)
 	}
@@ -313,6 +317,46 @@ func parseRSAPrivateJWK(entry jwkEntry) (*rsa.PrivateKey, error) {
 		return nil, fmt.Errorf("RSA CRT precomputed parameters do not match private key")
 	}
 	priv.Precomputed = expected.Precomputed
+	return priv, nil
+}
+
+func parseAKPPrivateJWK(entry jwkEntry) (*mldsa.PrivateKey, error) {
+	params, ok := mldsaParamsForAlg(entry.Alg)
+	if !ok {
+		return nil, fmt.Errorf("AKP private JWK requires supported alg (ML-DSA-44, ML-DSA-65, or ML-DSA-87), got %q", entry.Alg)
+	}
+	if entry.Pub == "" || entry.Priv == "" {
+		return nil, fmt.Errorf("AKP private JWK requires pub and priv parameters")
+	}
+
+	pubBytes, err := base64.RawURLEncoding.Strict().DecodeString(entry.Pub)
+	if err != nil {
+		return nil, fmt.Errorf("decode AKP pub parameter")
+	}
+	privBytes, err := base64.RawURLEncoding.Strict().DecodeString(entry.Priv)
+	if err != nil {
+		return nil, fmt.Errorf("decode AKP priv parameter")
+	}
+	defer clear(privBytes)
+
+	if len(privBytes) != mldsa.PrivateKeySize {
+		return nil, fmt.Errorf("AKP priv seed must be %d bytes", mldsa.PrivateKeySize)
+	}
+
+	expectedPub, err := mldsa.NewPublicKey(params, pubBytes)
+	if err != nil {
+		return nil, fmt.Errorf("invalid %s public key", entry.Alg)
+	}
+	priv, err := mldsa.NewPrivateKey(params, privBytes)
+	if err != nil {
+		return nil, fmt.Errorf("invalid %s private key", entry.Alg)
+	}
+	if !priv.PublicKey().Equal(expectedPub) {
+		return nil, fmt.Errorf("%s public key pub does not match private key priv", entry.Alg)
+	}
+	if err := ValidatePublicKey(priv.PublicKey()); err != nil {
+		return nil, err
+	}
 	return priv, nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"strings"
@@ -56,6 +57,12 @@ func TestRoundTrip_AllSupportedKeyTypes(t *testing.T) {
 	require.NoError(t, err)
 	rsaPriv, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
+	mldsa44Priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	mldsa65Priv, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	mldsa87Priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	require.NoError(t, err)
 
 	cases := []struct {
 		name    string
@@ -67,6 +74,9 @@ func TestRoundTrip_AllSupportedKeyTypes(t *testing.T) {
 		{"ES384", p384Priv, "ES384"},
 		{"ES512", p521Priv, "ES512"},
 		{"RS256", rsaPriv, "RS256"},
+		{"ML-DSA-44", mldsa44Priv, "ML-DSA-44"},
+		{"ML-DSA-65", mldsa65Priv, "ML-DSA-65"},
+		{"ML-DSA-87", mldsa87Priv, "ML-DSA-87"},
 	}
 
 	for _, tc := range cases {
