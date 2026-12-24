@@ -2,7 +2,13 @@ name: tests
 
 on:
   push:
+    branches:
+      - main
+      - "release/**"
+      - "release-*"
   pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
