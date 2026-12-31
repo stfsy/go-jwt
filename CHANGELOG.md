@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1](https://github.com/stfsy/go-jwt/compare/v1.0.0...v1.0.1) (2026-12-31)
+
+
+### Miscellaneous Chores
+
+* **deps:** bump golangci/golangci-lint-action from 9 to 10 ([c3dc949](https://github.com/stfsy/go-jwt/commit/c3dc9492c8c11ad4685c1068fd8b6474e9b93f8f))
+* **deps:** bump golangci/golangci-lint-action from 9 to 10 ([b727bf6](https://github.com/stfsy/go-jwt/commit/b727bf60606eab012356ce7eda009815608059c1))
+
 ## 1.0.0 (2026-12-24)
 
 
